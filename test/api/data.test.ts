@@ -34,7 +34,7 @@ async function seedTwo(db: TestDB) {
     const ids = await db.upsertAccounts(item, "plaid", [card]);
     await db.replaceAccountFields(ids[pa], "plaid", card.fields);
   }
-  await db.setSetting("plaid_client_user_id", "client-user-1");
+  await db.setUserSetting("plaid_client_user_id", "client-user-1");
   await db.setSetting("some_cache", "x");
 }
 
@@ -68,7 +68,10 @@ describe("DELETE /api/data (delete all local data)", () => {
     for (const t of ["transactions", "account_fields", "accounts", "plaid_items"]) {
       expect(count(dir, t), t).toBe(0);
     }
-    expect(raw<{ key: string }>(dir, "SELECT key FROM settings")).toEqual([{ key: "plaid_client_user_id" }]);
+    expect(raw<{ key: string }>(dir, "SELECT key FROM settings")).toEqual([]);
+    expect(raw<{ key: string; value: string }>(dir, "SELECT key, value FROM user_settings")).toEqual([
+      { key: "plaid_client_user_id", value: "client-user-1" },
+    ]);
 
     const log = raw<{ event: string; outcome: string | null; detail: string | null }>(
       dir,
@@ -131,9 +134,9 @@ describe("DELETE /api/data (delete all local data)", () => {
     expect(count(dir, "account_fields")).toBeGreaterThan(0);
     expect(count(dir, "transactions")).toBe(1);
     expect(raw<{ key: string }>(dir, "SELECT key FROM settings ORDER BY key").map((r) => r.key)).toEqual([
-      "plaid_client_user_id",
       "some_cache",
     ]);
+    expect(await db.getUserSetting("plaid_client_user_id")).toBe("client-user-1");
     const log = raw<{ outcome: string }>(dir, "SELECT outcome FROM security_log WHERE event = 'data_delete_all'");
     expect(log).toEqual([{ outcome: "revoke_incomplete" }]);
 

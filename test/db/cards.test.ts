@@ -17,7 +17,7 @@ describe("migration 0006", () => {
       (raw.prepare(`PRAGMA table_info(${t})`).all() as Array<{ name: string }>).map((c) => c.name);
     expect(cols("accounts")).toEqual([
       "id", "item_id", "provider", "provider_account_id", "name", "official_name", "mask",
-      "type", "subtype", "iso_currency_code", "created_at", "updated_at",
+      "type", "subtype", "iso_currency_code", "created_at", "updated_at", "user_id",
     ]);
     expect(cols("account_fields")).toEqual([
       "account_id", "field", "provider", "status", "value_json", "observed_at", "error_code",

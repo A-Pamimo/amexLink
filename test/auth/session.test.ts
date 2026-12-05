@@ -144,11 +144,53 @@ describe("sessions", () => {
     expect(ok.ok).toBe(true);
   });
 
-  it("AUTH_MODE=none yields a synthetic session without touching the DB", async () => {
-    await loadApp({ AUTH_MODE: "none" });
+  it("AUTH_MODE=none yields a synthetic session for the owner, with no session row", async () => {
+    const { db, dir } = await loadApp({ AUTH_MODE: "none" });
     const { requireSession } = await sessionLib();
     const r = await requireSession(makeReq("/api/items"));
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.session.synthetic).toBe(true);
+    if (r.ok) {
+      expect(r.session.synthetic).toBe(true);
+      expect(r.session.user_id).toBe((await db.getOwner()).id);
+    }
+    const Database = (await import("better-sqlite3")).default;
+    const raw = new Database(`${dir}/test.sqlite`, { readonly: true });
+    expect(raw.prepare("SELECT COUNT(*) AS n FROM sessions").get()).toEqual({ n: 0 });
+    raw.close();
+  });
+
+  it("requireSession carries the session's user_id on both transports", async () => {
+    const { db } = await loadApp(REQUIRED_ENV);
+    const { createSession, requireSession } = await sessionLib();
+    const { sha256Hex } = await import("@/lib/crypto");
+    const owner = await db.getOwner();
+
+    const cookie = await createSession(T0);
+    expect((await db.getSession(sha256Hex(cookie)))?.user_id).toBe(owner.id);
+    const c = await requireSession(makeReq("/api/items", { token: cookie }), { now: T0 + 1000 });
+    expect(c.ok && c.session.user_id).toBe(owner.id);
+
+    const bearer = await createSession(T0, "bearer");
+    const b = await requireSession(
+      makeReq("/api/items", { origin: null, headers: { authorization: `Bearer ${bearer}` } }),
+      { now: T0 + 1000 }
+    );
+    expect(b.ok && b.session.transport).toBe("bearer");
+    expect(b.ok && b.session.user_id).toBe(owner.id);
+
+    // The id comes from the session row, not from "whoever the owner is".
+    const member = await db.createUser();
+    const raw = "m".repeat(43);
+    const iso = new Date(T0).toISOString();
+    await db.createSession({
+      id: sha256Hex(raw),
+      created_at: iso,
+      last_seen_at: iso,
+      expires_at: new Date(T0 + H).toISOString(),
+      kind: "cookie",
+      user_id: member.id,
+    });
+    const m = await requireSession(makeReq("/api/items", { token: raw }), { now: T0 + 1000 });
+    expect(m.ok && m.session.user_id).toBe(member.id);
   });
 });

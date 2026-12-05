@@ -1,15 +1,16 @@
 import type Database from "better-sqlite3";
 import type { CoreRepo } from "../../db";
+import type { OwnerId } from "./users";
 
-export function coreRepo(db: Database.Database): CoreRepo {
+export function coreRepo(db: Database.Database, ownerId: OwnerId): CoreRepo {
   const getSettingStmt = db.prepare(`SELECT value FROM settings WHERE key = ?`);
   const setSettingStmt = db.prepare(`
     INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
   `);
   const appendLogStmt = db.prepare(`
-    INSERT INTO security_log (at, event, item_id, outcome, detail)
-    VALUES (@at, @event, @item_id, @outcome, @detail)
+    INSERT INTO security_log (at, event, item_id, outcome, detail, user_id)
+    VALUES (@at, @event, @item_id, @outcome, @detail, @user_id)
   `);
 
   return {
@@ -27,6 +28,8 @@ export function coreRepo(db: Database.Database): CoreRepo {
         item_id: row.item_id ?? null,
         outcome: row.outcome ?? null,
         detail: row.detail ?? null,
+        // Stage 1.2 replaces this default with the caller's user_id (null for system events).
+        user_id: row.user_id === undefined ? ownerId() : row.user_id,
       });
     },
     async ping() {

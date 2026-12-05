@@ -7,6 +7,7 @@ import { log } from "../../log";
 import {
   steps as codeSteps,
   TOKEN_CT_MIGRATION_ID,
+  USERS_MIGRATION_ID,
   type MigrationStep,
 } from "../migrations";
 import { authRepo } from "./auth";
@@ -16,6 +17,7 @@ import { itemLifecycleRepo, itemsRepo } from "./items";
 import { maintenanceRepo } from "./maintenance";
 import { statsRepo } from "./stats";
 import { transactionsRepo } from "./transactions";
+import { ownerIdResolver, usersRepo } from "./users";
 
 function ensureDir(p: string) {
   const dir = path.dirname(p);
@@ -104,17 +106,39 @@ export function migrate(
   const ran: AppliedMigration[] = [];
   for (const step of collectMigrations(dir)) {
     if (applied.has(step.id)) continue;
-    // Each step runs in its own transaction and is recorded atomically with its effects.
-    db.transaction(() => {
-      let detail: string | undefined;
-      if (step.sql) db.exec(step.sql);
-      if (step.up) {
-        const r = step.up(db);
-        if (typeof r === "string") detail = r;
+    const fkOff = step.foreignKeys === "off";
+    const fkWasOn = db.pragma("foreign_keys", { simple: true }) === 1;
+    if (fkOff) {
+      // The pragma is a no-op inside a transaction, so it must be switched out here.
+      if (db.inTransaction) {
+        throw new Error(`Migration ${step.id} (${step.name}) cannot run inside a transaction`);
       }
-      insert.run(step.id, new Date().toISOString());
-      ran.push({ id: step.id, name: step.name, detail });
-    })();
+      db.pragma("foreign_keys = OFF");
+    }
+    try {
+      // Each step runs in its own transaction and is recorded atomically with its effects.
+      db.transaction(() => {
+        let detail: string | undefined;
+        if (step.sql) db.exec(step.sql);
+        if (step.up) {
+          const r = step.up(db);
+          if (typeof r === "string") detail = r;
+        }
+        if (fkOff) {
+          const violations = db.pragma("foreign_key_check") as Array<{ table: string }>;
+          if (violations.length > 0) {
+            const tables = [...new Set(violations.map((v) => v.table))].join(", ");
+            throw new Error(
+              `Migration ${step.id} (${step.name}) left ${violations.length} foreign key violation(s) in: ${tables}`
+            );
+          }
+        }
+        insert.run(step.id, new Date().toISOString());
+        ran.push({ id: step.id, name: step.name, detail });
+      })();
+    } finally {
+      if (fkOff && fkWasOn) db.pragma("foreign_keys = ON");
+    }
   }
   return ran;
 }
@@ -128,7 +152,14 @@ export function createSqliteDB(dbPath: string): DB {
   const ran = migrate(db);
   hardenFileModes(dbPath);
 
-  const core = coreRepo(db);
+  const users = ran.find((m) => m.id === USERS_MIGRATION_ID);
+  // Row count only. Silent on a fresh database, where there was nothing to assign.
+  if (users && users.detail && !users.detail.startsWith("0 ")) {
+    log.info("users_migration", { rows: users.detail, message: "existing rows assigned to the owner user" });
+  }
+
+  const ownerId = ownerIdResolver(db);
+  const core = coreRepo(db, ownerId);
 
   const tokenCt = ran.find((m) => m.id === TOKEN_CT_MIGRATION_ID);
   if (tokenCt) {
@@ -155,13 +186,14 @@ export function createSqliteDB(dbPath: string): DB {
   }
 
   return {
-    ...itemsRepo(db),
+    ...itemsRepo(db, ownerId),
     ...itemLifecycleRepo(db),
     ...transactionsRepo(db),
     ...statsRepo(db),
     ...core,
     ...cardsRepo(db),
-    ...authRepo(db),
+    ...authRepo(db, ownerId),
     ...maintenanceRepo(db),
+    ...usersRepo(db, ownerId),
   };
 }

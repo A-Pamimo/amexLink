@@ -79,16 +79,17 @@ describe("POST /api/plaid/link-token request shape", () => {
     expect(b.user.client_user_id).toBe(a.user.client_user_id);
   });
 
-  it("client_user_id is stored in settings, survives a restart, and never overwrites an existing value", async () => {
+  it("client_user_id is stored in user_settings, survives a restart, and never overwrites an existing value", async () => {
     installPlaidFake();
     const { db } = await loadApp();
     const { getOrCreateClientUserId } = await import("@/lib/plaid-user");
     const [x, y] = await Promise.all([getOrCreateClientUserId(), getOrCreateClientUserId()]);
     expect(x).toBe(y); // concurrent first calls share one id
-    expect(await db.getSetting("plaid_client_user_id")).toBe(x);
+    expect(await db.getUserSetting("plaid_client_user_id")).toBe(x);
+    expect(await db.getSetting("plaid_client_user_id")).toBeNull(); // not in the global table
     expect(await getOrCreateClientUserId()).toBe(x);
 
-    await db.setSetting("plaid_client_user_id", "preset-id");
+    await db.setUserSetting("plaid_client_user_id", "preset-id");
     expect(await getOrCreateClientUserId()).toBe("preset-id");
   });
 });

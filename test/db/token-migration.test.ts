@@ -150,8 +150,8 @@ describe("migration 0004 token_ct", () => {
       access_token_ct: string;
     }).access_token_ct;
     raw.prepare(
-      "INSERT INTO plaid_items (id, access_token_ct, item_id, created_at) VALUES ('row-2', ?, 'item-2', ?)"
-    ).run(ct, new Date().toISOString());
+      "INSERT INTO plaid_items (id, access_token_ct, item_id, created_at, user_id) VALUES ('row-2', ?, 'item-2', ?, ?)"
+    ).run(ct, new Date().toISOString(), (await db.getOwner()).id);
     raw.close();
 
     const { TokenUnreadableError } = await import("@/lib/errors");

@@ -56,6 +56,11 @@ export interface SecurityLogInsert {
   item_id?: string | null;
   outcome?: string | null;
   detail?: string | null;
+  /**
+   * Who the event is about. Omitted: the owner (Stage 1.2 replaces this default with the
+   * caller's user_id). `null`: a system event with no user.
+   */
+  user_id?: string | null;
 }
 
 export interface ItemsRepo {
@@ -183,7 +188,15 @@ export interface SessionRow {
   expires_at: string;
   /** `cookie` (browser) or `bearer` (native app). Fixed at creation, checked on every request. */
   kind: SessionKind;
+  /** The user this session signs in (`users.id`). */
+  user_id: string;
 }
+
+/**
+ * `user_id` omitted: the owner.
+ * Stage 1.2 replaces this default with the caller's user_id.
+ */
+export type SessionInsert = Omit<SessionRow, "user_id"> & { user_id?: string };
 
 export type SessionKind = "cookie" | "bearer";
 
@@ -218,7 +231,7 @@ export type PasskeyInsert = Omit<PasskeyRow, "created_at" | "last_used_at">;
 export type ChallengeKind = "reg" | "auth";
 
 export interface AuthRepo {
-  createSession(row: SessionRow): Promise<void>;
+  createSession(row: SessionInsert): Promise<void>;
   getSession(id: string): Promise<SessionRow | null>;
   touchSession(id: string, last_seen_at: string): Promise<void>;
   deleteSession(id: string): Promise<void>;
@@ -226,7 +239,7 @@ export interface AuthRepo {
   purgeExpiredSessions(now: string): Promise<number>;
 
   getAuthState(): Promise<AuthStateRow | null>;
-  /** Merge `patch` into the single auth_state row (created on first call). */
+  /** Merge `patch` into the owner's auth_state row (created on first call). */
   upsertAuthState(patch: AuthStatePatch): Promise<AuthStateRow>;
 
   listPasskeys(): Promise<PasskeyRow[]>;
@@ -260,9 +273,51 @@ export interface MaintenanceRepo {
   /**
    * One transaction: delete transactions, account_fields, accounts, plaid_items and every
    * `settings` key except `webauthn_user_id` and `plaid_client_user_id`. Does NOT touch
-   * `security_log`, sessions, auth_state, passkeys or recovery codes. Returns the row counts removed.
+   * `security_log`, sessions, auth_state, passkeys, recovery codes, `users` or `user_settings`.
+   * Returns the row counts removed.
    */
   deleteAllCardData(): Promise<{ items: number; accounts: number; transactions: number }>;
+}
+
+// --- Stage 1.1: users ----------------------------------------------------------
+
+export type UserRole = "owner" | "member";
+export type UserStatus = "active" | "disabled";
+
+export interface UserRow {
+  /** Random UUID. Not an email, not derived from anything about the person. */
+  id: string;
+  email: string | null;
+  role: UserRole;
+  status: UserStatus;
+  created_at: string;
+}
+
+export interface UserInsert {
+  /** Defaults to a fresh UUID. */
+  id?: string;
+  email?: string | null;
+  status?: UserStatus;
+}
+
+/**
+ * Users and their per-user settings. Until Stage 1.2 the app has exactly one user, the owner
+ * row inserted by migration 0008, and every other repo method writes that user's id.
+ */
+export interface UsersRepo {
+  /** The single `role = 'owner'` row. Throws if it is missing (it is created by migration 0008). */
+  getOwner(): Promise<UserRow>;
+  getUserById(id: string): Promise<UserRow | null>;
+  /** Oldest first. */
+  listUsers(): Promise<UserRow[]>;
+  /** Creates a `member`. Not called by any route yet (Stage 1.3: accounts and invites). */
+  createUser(user?: UserInsert): Promise<UserRow>;
+  /**
+   * Per-user key/value (`user_settings`). `user_id` omitted: the owner
+   * (Stage 1.2 replaces this default with the caller's user_id).
+   */
+  getUserSetting(key: string, user_id?: string): Promise<string | null>;
+  setUserSetting(key: string, value: string, user_id?: string): Promise<void>;
 }
 
 // Add one XRepo interface above and one `extends` here per feature area.
@@ -274,7 +329,8 @@ export interface DB
     CoreRepo,
     CardsRepo,
     AuthRepo,
-    MaintenanceRepo {}
+    MaintenanceRepo,
+    UsersRepo {}
 
 let cached: DB | null = null;
 

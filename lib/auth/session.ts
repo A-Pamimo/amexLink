@@ -46,6 +46,8 @@ const TTL: Record<SessionKind, { absolute: number; idle: number }> = {
 
 export interface Session {
   id: string;
+  /** The signed-in user (`users.id`). Under AUTH_MODE=none: the owner. */
+  user_id: string;
   created_at: string;
   last_seen_at: string;
   expires_at: string;
@@ -79,7 +81,10 @@ export function bearerTokenFromRequest(req: Request): string | null {
   return a.kind === "session" ? a.token : null;
 }
 
-/** Create a session row and return the raw token to hand to the client. */
+/**
+ * Create a session row and return the raw token to hand to the client. The row is written for
+ * the owner (the repo default); Stage 1.2 passes the signed-in user's id here.
+ */
 export async function createSession(
   now: number = Date.now(),
   kind: SessionKind = "cookie"
@@ -121,11 +126,13 @@ export async function requireSession(
   const now = opts.now ?? Date.now();
   if (authMode() === "none") {
     const iso = new Date(now).toISOString();
+    const owner = await (await getDB()).getOwner();
     return {
       ok: true,
       raw: null,
       session: {
         id: "none",
+        user_id: owner.id,
         created_at: iso,
         last_seen_at: iso,
         expires_at: new Date(now + ABSOLUTE_TTL_MS).toISOString(),
@@ -161,6 +168,7 @@ export async function requireSession(
     raw,
     session: {
       id: row.id,
+      user_id: row.user_id,
       created_at: row.created_at,
       last_seen_at,
       expires_at: row.expires_at,

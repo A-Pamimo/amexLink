@@ -5,8 +5,10 @@ import type {
   AuthStateRow,
   PasskeyInsert,
   PasskeyRow,
+  SessionInsert,
   SessionRow,
 } from "../../db";
+import type { OwnerId } from "./users";
 
 interface PasskeyDbRow {
   id: string;
@@ -43,14 +45,22 @@ function rowToPasskey(r: PasskeyDbRow): PasskeyRow {
   };
 }
 
-export function authRepo(db: Database.Database): AuthRepo {
+/**
+ * Stage 1.1: every row written here carries `user_id`, and the per-user reads and writes
+ * (auth_state, passkey list, recovery codes) are limited to one user. That user is the single
+ * owner for now: `ownerId()` is the default wherever a caller does not name one.
+ * Stage 1.2 replaces this default with the caller's user_id.
+ * Lookups by a row's own secret-derived id (session hash, credential id, challenge id) stay
+ * global: they are how a request is matched to its user in the first place.
+ */
+export function authRepo(db: Database.Database, ownerId: OwnerId): AuthRepo {
   // sessions
   const createSessionStmt = db.prepare(`
-    INSERT INTO sessions (id, created_at, last_seen_at, expires_at, kind)
-    VALUES (@id, @created_at, @last_seen_at, @expires_at, @kind)
+    INSERT INTO sessions (id, created_at, last_seen_at, expires_at, kind, user_id)
+    VALUES (@id, @created_at, @last_seen_at, @expires_at, @kind, @user_id)
   `);
   const getSessionStmt = db.prepare(
-    `SELECT id, created_at, last_seen_at, expires_at, kind FROM sessions WHERE id = ?`
+    `SELECT id, created_at, last_seen_at, expires_at, kind, user_id FROM sessions WHERE id = ?`
   );
   const touchSessionStmt = db.prepare(`UPDATE sessions SET last_seen_at = ? WHERE id = ?`);
   const deleteSessionStmt = db.prepare(`DELETE FROM sessions WHERE id = ?`);
@@ -60,12 +70,12 @@ export function authRepo(db: Database.Database): AuthRepo {
   // auth_state
   const getAuthStateStmt = db.prepare(
     `SELECT totp_secret_ct, totp_confirmed_at, totp_last_step, webauthn_user_id, updated_at
-     FROM auth_state WHERE id = 1`
+     FROM auth_state WHERE user_id = ?`
   );
   const upsertAuthStateStmt = db.prepare(`
-    INSERT INTO auth_state (id, totp_secret_ct, totp_confirmed_at, totp_last_step, webauthn_user_id, updated_at)
-    VALUES (1, @totp_secret_ct, @totp_confirmed_at, @totp_last_step, @webauthn_user_id, @updated_at)
-    ON CONFLICT(id) DO UPDATE SET
+    INSERT INTO auth_state (user_id, totp_secret_ct, totp_confirmed_at, totp_last_step, webauthn_user_id, updated_at)
+    VALUES (@user_id, @totp_secret_ct, @totp_confirmed_at, @totp_last_step, @webauthn_user_id, @updated_at)
+    ON CONFLICT(user_id) DO UPDATE SET
       totp_secret_ct = excluded.totp_secret_ct,
       totp_confirmed_at = excluded.totp_confirmed_at,
       totp_last_step = excluded.totp_last_step,
@@ -73,7 +83,8 @@ export function authRepo(db: Database.Database): AuthRepo {
       updated_at = excluded.updated_at
   `);
   const upsertAuthState = db.transaction((patch: AuthStatePatch): AuthStateRow => {
-    const cur = (getAuthStateStmt.get() as AuthStateRow | undefined) ?? {
+    const user_id = ownerId();
+    const cur = (getAuthStateStmt.get(user_id) as AuthStateRow | undefined) ?? {
       totp_secret_ct: null,
       totp_confirmed_at: null,
       totp_last_step: null,
@@ -89,18 +100,20 @@ export function authRepo(db: Database.Database): AuthRepo {
         patch.webauthn_user_id !== undefined ? patch.webauthn_user_id : cur.webauthn_user_id,
       updated_at: new Date().toISOString(),
     };
-    upsertAuthStateStmt.run(next);
+    upsertAuthStateStmt.run({ ...next, user_id });
     return next;
   });
 
   // passkeys
   const PK_COLS =
     "id, public_key, counter, transports, device_type, backed_up, label, created_at, last_used_at";
-  const listPasskeysStmt = db.prepare(`SELECT ${PK_COLS} FROM passkeys ORDER BY created_at ASC`);
+  const listPasskeysStmt = db.prepare(
+    `SELECT ${PK_COLS} FROM passkeys WHERE user_id = ? ORDER BY created_at ASC`
+  );
   const getPasskeyStmt = db.prepare(`SELECT ${PK_COLS} FROM passkeys WHERE id = ?`);
   const insertPasskeyStmt = db.prepare(`
-    INSERT INTO passkeys (id, public_key, counter, transports, device_type, backed_up, label, created_at, last_used_at)
-    VALUES (@id, @public_key, @counter, @transports, @device_type, @backed_up, @label, @created_at, NULL)
+    INSERT INTO passkeys (id, public_key, counter, transports, device_type, backed_up, label, created_at, last_used_at, user_id)
+    VALUES (@id, @public_key, @counter, @transports, @device_type, @backed_up, @label, @created_at, NULL, @user_id)
   `);
   const updateCounterStmt = db.prepare(
     `UPDATE passkeys SET counter = ?, last_used_at = ? WHERE id = ?`
@@ -108,27 +121,28 @@ export function authRepo(db: Database.Database): AuthRepo {
   const deletePasskeyStmt = db.prepare(`DELETE FROM passkeys WHERE id = ?`);
 
   // recovery codes
-  const deleteCodesStmt = db.prepare(`DELETE FROM recovery_codes`);
+  const deleteCodesStmt = db.prepare(`DELETE FROM recovery_codes WHERE user_id = ?`);
   const insertCodeStmt = db.prepare(
-    `INSERT INTO recovery_codes (code_hash, used_at, created_at) VALUES (?, NULL, ?)`
+    `INSERT INTO recovery_codes (code_hash, used_at, created_at, user_id) VALUES (?, NULL, ?, ?)`
   );
   const consumeCodeStmt = db.prepare(
-    `UPDATE recovery_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL`
+    `UPDATE recovery_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL AND user_id = ?`
   );
   const countCodesStmt = db.prepare(
     `SELECT COUNT(*) AS total, SUM(CASE WHEN used_at IS NULL THEN 1 ELSE 0 END) AS remaining
-     FROM recovery_codes`
+     FROM recovery_codes WHERE user_id = ?`
   );
   const replaceCodes = db.transaction((hashes: string[]) => {
-    deleteCodesStmt.run();
+    const user_id = ownerId();
+    deleteCodesStmt.run(user_id);
     const now = new Date().toISOString();
-    for (const h of hashes) insertCodeStmt.run(h, now);
+    for (const h of hashes) insertCodeStmt.run(h, now, user_id);
   });
 
   // challenges
   const createChallengeStmt = db.prepare(`
-    INSERT INTO auth_challenges (id, kind, challenge, expires_at, consumed_at)
-    VALUES (@id, @kind, @challenge, @expires_at, NULL)
+    INSERT INTO auth_challenges (id, kind, challenge, expires_at, consumed_at, user_id)
+    VALUES (@id, @kind, @challenge, @expires_at, NULL, @user_id)
   `);
   const getChallengeStmt = db.prepare(
     `SELECT challenge FROM auth_challenges
@@ -149,8 +163,8 @@ export function authRepo(db: Database.Database): AuthRepo {
   );
 
   return {
-    async createSession(row: SessionRow) {
-      createSessionStmt.run(row);
+    async createSession(row: SessionInsert) {
+      createSessionStmt.run({ ...row, user_id: row.user_id ?? ownerId() });
     },
     async getSession(id) {
       const r = getSessionStmt.get(id) as SessionRow | undefined;
@@ -170,7 +184,7 @@ export function authRepo(db: Database.Database): AuthRepo {
     },
 
     async getAuthState() {
-      const r = getAuthStateStmt.get() as AuthStateRow | undefined;
+      const r = getAuthStateStmt.get(ownerId()) as AuthStateRow | undefined;
       return r ?? null;
     },
     async upsertAuthState(patch) {
@@ -178,7 +192,7 @@ export function authRepo(db: Database.Database): AuthRepo {
     },
 
     async listPasskeys() {
-      return (listPasskeysStmt.all() as PasskeyDbRow[]).map(rowToPasskey);
+      return (listPasskeysStmt.all(ownerId()) as PasskeyDbRow[]).map(rowToPasskey);
     },
     async getPasskey(id) {
       const r = getPasskeyStmt.get(id) as PasskeyDbRow | undefined;
@@ -194,6 +208,7 @@ export function authRepo(db: Database.Database): AuthRepo {
         backed_up: row.backed_up === null ? null : row.backed_up ? 1 : 0,
         label: row.label ?? null,
         created_at: new Date().toISOString(),
+        user_id: ownerId(),
       });
     },
     async updatePasskeyCounter(id, counter, last_used_at) {
@@ -207,15 +222,15 @@ export function authRepo(db: Database.Database): AuthRepo {
       replaceCodes(hashes);
     },
     async consumeRecoveryCode(hash) {
-      return consumeCodeStmt.run(new Date().toISOString(), hash).changes === 1;
+      return consumeCodeStmt.run(new Date().toISOString(), hash, ownerId()).changes === 1;
     },
     async countRecoveryCodes() {
-      const r = countCodesStmt.get() as { total: number; remaining: number | null };
+      const r = countCodesStmt.get(ownerId()) as { total: number; remaining: number | null };
       return { total: r.total, remaining: r.remaining ?? 0 };
     },
 
     async createChallenge(row) {
-      createChallengeStmt.run(row);
+      createChallengeStmt.run({ ...row, user_id: ownerId() });
     },
     async consumeChallenge(id, kind, now) {
       return consumeChallenge(id, kind, now);

@@ -53,7 +53,7 @@ File map:
 | `lib/transactions.ts`, `lib/sync/{lock,authorize}.ts`, `lib/items/revoke.ts`, `lib/categorize.ts` | Sync loop, per-item mutex and cron/session authz, revoke-then-delete, bucket rules |
 | `lib/http/{body,errors,params,rate-limit}.ts`, `lib/client/{api,plaid-link}.ts` | Body cap, safe errors, query parsing, limiters; browser fetch wrapper and Link session |
 | `lib/security-headers.mjs`, `next.config.mjs` | Header set and CSP builder |
-| `lib/db.ts`, `lib/db/sqlite/*.ts`, `lib/db/migrations/` | DB interfaces (per-area repos), SQLite impl; migrations 0001 init, 0002 core, 0003 auth, 0004 token_ct (code step), 0005 item_status, 0006 card_liabilities |
+| `lib/db.ts`, `lib/db/sqlite/*.ts`, `lib/db/migrations/` | DB interfaces (per-area repos), SQLite impl; migrations 0001 init, 0002 core, 0003 auth, 0004 token_ct (code step), 0005 item_status, 0006 card_liabilities, 0007 session_kind, 0008 users (code step: `users`, `user_settings`, `user_id` ownership columns) |
 | `components/*` | UI: `CardTile`, `FieldValue`, `CurrencyTotals`, `UrgencyBanner`, `AuthSettings`, `ItemActions`, `PrivacyPanel`, `DangerZone`, charts |
 | `scripts/{sync,backup,restore-check,verify-no-plaintext,verify-sandbox,key-generate}.mjs`, `scripts/log.mjs` | Cron sync, encrypted backup, restore drill, plaintext scan, sandbox verifier, key generator |
 | `test/**` | Unit/integration suites (`npm test`) and the e2e attacker suite (`test/e2e`, `npm run test:e2e`) |
@@ -94,6 +94,7 @@ Superseded and closed PRs: #6, #8, #11, #12, #14, #19, #20 (their work is in the
 - **Deferred red-team and checklist items** (`docs/RED-TEAM.md` section 4, `docs/SECURITY.md` sections 5 and 8): RT-02 per-source secondary lockout bucket (use a proxy-level per-IP limit meanwhile), RT-03 passkey list/remove, RT-10 passkeys need a hostname RP ID (docs only), RT-11 audited "forget locally" for undecryptable items, RT-13 `security_log` retention, P-D2 Plaid client timeout, sync start/end audit rows, the uncheckable sandbox-versus-production key check, and column encryption of transaction amounts / liability values or SQLCipher.
 - **Repository settings:** making the CI jobs required checks is an owner setting on GitHub.
 - **Next 16** upgrade (S-sized, later); `next@15.5.28` is the security-backport line.
+- **Multi-user is schema-only so far (Stage 1.1, migration 0008):** `users`, `user_id` on every owned table, per-user `auth_state` and `user_settings` exist and `requireSession` returns `session.user_id`, but there is still one user (the owner) and no query is scoped by user. Next: Stage 1.2 scoped data access with an isolation test, then invites (ARCHITECTURE.md section 2).
 - **App Store / multi-user / iOS** (section 8).
 
 ## 5. Security bar (mandatory)
@@ -117,7 +118,7 @@ Superseded and closed PRs: #6, #8, #11, #12, #14, #19, #20 (their work is in the
 
 Resolved:
 
-1. **Changed 2026-11-24: native mobile app (iOS + Android), personal now, public App Store later.** Replaces "personal-only". The Fly backend stays: Plaid secrets and access tokens cannot live on a phone. Plan: (1) deploy the backend on Fly; (2) bearer-token sign-in for the app (done, SECURITY.md 3.3 "Bearer sessions"); (3) user-scope every table while still single-user, so going public is not a rewrite; (4) Expo / React Native app with the Plaid mobile SDK, biometric unlock and secure token storage; (5) push reminders; (6) TestFlight / Android install. Publishing publicly later still implies multi-user accounts and tenant isolation, a hosted backend (Postgres, not local SQLite), an iOS client, an Apple Developer **organization** account for World's Edge Group (US$99/yr, needs a free D-U-N-S number), aggregator **production** approval, privacy policy/terms/data deletion, **PIPEDA** compliance, App Store privacy labels and a reviewer demo account.
+1. **Changed 2026-11-24: native mobile app (iOS + Android), personal now, public App Store later.** Replaces "personal-only". The Fly backend stays: Plaid secrets and access tokens cannot live on a phone. Plan: (1) deploy the backend on Fly; (2) bearer-token sign-in for the app (done, SECURITY.md 3.3 "Bearer sessions"); (3) user-scope every table while still single-user, so going public is not a rewrite (first half done: migration 0008 adds `users` and `user_id` everywhere; scoping the queries is next); (4) Expo / React Native app with the Plaid mobile SDK, biometric unlock and secure token storage; (5) push reminders; (6) TestFlight / Android install. Publishing publicly later still implies multi-user accounts and tenant isolation, a hosted backend (Postgres, not local SQLite), an iOS client, an Apple Developer **organization** account for World's Edge Group (US$99/yr, needs a free D-U-N-S number), aggregator **production** approval, privacy policy/terms/data deletion, **PIPEDA** compliance, App Store privacy labels and a reviewer demo account.
 2. **Auth: TOTP and passkey**, with recovery codes. No password.
 3. **Primary provider: Plaid.**
 

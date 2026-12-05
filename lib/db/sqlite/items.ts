@@ -5,6 +5,7 @@ import { TokenUnreadableError } from "../../errors";
 import { log } from "../../log";
 import type { LiabilitiesStatus } from "../../providers/types";
 import type { ItemStatus, PlaidItem } from "../../types";
+import type { OwnerId } from "./users";
 
 // Never `SELECT *` here: the token ciphertext must only leave SQL through getItemSecret.
 const ITEM_COLUMNS =
@@ -43,10 +44,10 @@ function rowToItem(row: ItemRow): PlaidItem {
   };
 }
 
-export function itemsRepo(db: Database.Database): ItemsRepo {
+export function itemsRepo(db: Database.Database, ownerId: OwnerId): ItemsRepo {
   const insertItemStmt = db.prepare(`
-    INSERT INTO plaid_items (id, access_token_ct, item_id, institution_name, institution_id, created_at, last_synced_at, cursor)
-    VALUES (@id, @access_token_ct, @item_id, @institution_name, @institution_id, @created_at, NULL, NULL)
+    INSERT INTO plaid_items (id, access_token_ct, item_id, institution_name, institution_id, created_at, last_synced_at, cursor, user_id)
+    VALUES (@id, @access_token_ct, @item_id, @institution_name, @institution_id, @created_at, NULL, NULL, @user_id)
   `);
   const updateItemSyncStmt = db.prepare(`
     UPDATE plaid_items SET cursor = ?, last_synced_at = ? WHERE item_id = ?
@@ -113,6 +114,8 @@ export function itemsRepo(db: Database.Database): ItemsRepo {
         institution_name: item.institution_name,
         institution_id: item.institution_id,
         created_at,
+        // Stage 1.2 replaces this default with the caller's user_id
+        user_id: ownerId(),
       });
       return rowToItem({
         id: item.id,
