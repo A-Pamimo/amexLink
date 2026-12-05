@@ -142,7 +142,7 @@ describe("POST /api/plaid/link-token modes", () => {
     expect(new Set(ids).size).toBe(1);
     expect(ids[0]).not.toBe("amexlens-local-user");
     expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/);
-    expect(await db.getSetting("plaid_client_user_id")).toBe(ids[0]);
+    expect(await db.getUserSetting("plaid_client_user_id")).toBe(ids[0]);
   });
 
   it("response never carries the access token, in any mode", async () => {

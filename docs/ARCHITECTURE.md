@@ -105,16 +105,33 @@ There is no manual-entry column and no write route for any of these values. Util
 
 Transactions and card values are stored in the clear in SQLite (`date`, `bucket`, `amount`, merchant, names, and `value_json` alike). Only the Plaid access token and the TOTP secret are column-encrypted. See Security.
 
+### Users and ownership (Stage 1.1, migration 0008)
+
+The user is a row, and every owned row points at it. The app still has exactly one user (the owner); this is the schema half of multi-user. **Queries are not scoped by user yet: that is Stage 1.2 (future).**
+
+- `users(id, email, role, status, created_at)`. `id` is a random UUID. `role` is `owner` or `member`, `status` is `active` or `disabled`. `email` is unique and nullable (the owner has none). A partial unique index allows at most one `owner`. Migration 0008 always inserts the owner row, also on an empty database, so first-run setup has a user to attach factors to.
+- `user_id` (`REFERENCES users(id) ON DELETE CASCADE`) on `plaid_items`, `accounts`, `transactions`, `sessions`, `passkeys`, `recovery_codes` (all `NOT NULL`) and `auth_challenges` (nullable: a sign-in challenge is issued before the caller is identified). Each has an index on `user_id`. `account_fields` has no column of its own; it follows its account.
+- `accounts.user_id` and `transactions.user_id` are not passed in by callers. The insert reads them from the owning `plaid_items` row, so a card or transaction cannot belong to someone other than the owner of its connection.
+- `auth_state` is one row per user (primary key `user_id`) instead of the single row `id = 1`. The TOTP secret ciphertext, replay step and WebAuthn user handle are per user. The TOTP AAD is still the constant `auth_state:totp`; binding it to the user id needs a re-encrypt and is **future**.
+- `user_settings(user_id, key, value, updated_at)` holds per-user values; the Plaid `client_user_id` lives there. `settings` stays global.
+- `security_log.user_id` is nullable and has no foreign key: audit rows outlive the user they are about. `null` means a system event.
+- Deleting a `users` row removes that user's connections, cards, transactions, sessions, factors and settings through the cascades, and leaves `security_log`. No route does this yet.
+- In code: `UsersRepo` (`lib/db/sqlite/users.ts`: `getOwner`, `getUserById`, `listUsers`, `createUser`, `getUserSetting`, `setUserSetting`). Other repo methods keep their signatures and write the owner's id through `ownerIdResolver` (a cached lookup of the owner row). `requireSession` returns `session.user_id`; under `AUTH_MODE=none` it is the owner's id.
+
+How 0008 runs: SQLite cannot add a `NOT NULL` foreign-key column with `ALTER TABLE`, so the six tables above and `auth_state` are rebuilt (create, copy, compare row counts, drop, rename, recreate indexes). `plaid_items` is the parent of `transactions` and `accounts`, and dropping it with foreign keys on would cascade into them, so the step runs with `PRAGMA foreign_keys = OFF` inside one transaction; the runner runs `PRAGMA foreign_key_check` before the commit and rolls everything back on a violation (`MigrationStep.foreignKeys`). The migration is one-way: to go back, restore the pre-upgrade backup.
+
 Physical schema, by migration (`lib/db/migrations/`; ids are never renumbered):
 
 | Id | File / step | Adds |
 |---|---|---|
 | 0001 | `0001_init.sql` | `plaid_items` (with the original plaintext token column), `transactions` |
-| 0002 | `0002_core.sql` | `settings` (per-install Plaid `client_user_id`), `security_log` |
-| 0003 | `0003_auth.sql` | `sessions`, `auth_state` (single row: TOTP secret ciphertext, last step, WebAuthn user handle), `passkeys`, `recovery_codes`, `auth_challenges` |
+| 0002 | `0002_core.sql` | `settings` (held the Plaid `client_user_id` until 0008), `security_log` |
+| 0003 | `0003_auth.sql` | `sessions`, `auth_state` (TOTP secret ciphertext, last step, WebAuthn user handle; a single row until 0008), `passkeys`, `recovery_codes`, `auth_challenges` |
 | 0004 | `token_ct` (code step in `index.ts`) | `access_token_ct`; encrypts existing tokens, drops the plaintext column, then `VACUUM` |
 | 0005 | `0005_item_status.sql` | `plaid_items.status`, `last_error` |
 | 0006 | `0006_card_liabilities.sql` | `accounts`, `account_fields`, `plaid_items.liabilities_status`, `balance_source`, `last_refreshed_at` |
+| 0007 | `0007_session_kind.sql` | `sessions.kind` (`cookie` or `bearer`) |
+| 0008 | `users` (code step in `0008_users.ts`) | `users` with the owner row, `user_settings`, `user_id` on every owned table (see above), per-user `auth_state` |
 
 ## 3. Provider adapter and merge
 

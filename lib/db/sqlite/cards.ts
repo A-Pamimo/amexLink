@@ -44,13 +44,18 @@ const ACCOUNT_COLUMNS =
 
 export function cardsRepo(db: Database.Database): CardsRepo {
   // `RETURNING id` gives the stable id on both insert and update; the id is never regenerated.
+  // An account belongs to whoever owns its item: `user_id` is read from `plaid_items`, never
+  // passed in, so the two cannot disagree. (An unknown item yields NULL, which the NOT NULL
+  // column refuses.)
   const upsertAccountStmt = db.prepare(`
     INSERT INTO accounts (id, item_id, provider, provider_account_id, name, official_name, mask,
-                          type, subtype, iso_currency_code, created_at, updated_at)
+                          type, subtype, iso_currency_code, created_at, updated_at, user_id)
     VALUES (@id, @item_id, @provider, @provider_account_id, @name, @official_name, @mask,
-            @type, @subtype, @iso_currency_code, @now, @now)
+            @type, @subtype, @iso_currency_code, @now, @now,
+            (SELECT user_id FROM plaid_items WHERE item_id = @item_id))
     ON CONFLICT(provider, provider_account_id) DO UPDATE SET
       item_id = excluded.item_id,
+      user_id = excluded.user_id,
       name = excluded.name,
       official_name = excluded.official_name,
       mask = excluded.mask,

@@ -6,14 +6,14 @@ import { closeApp, loadApp } from "../helpers/app";
 afterEach(() => closeApp());
 
 describe("migrations", () => {
-  it("applies every migration in order on a fresh DB (incl. 0003 auth, 0004 token_ct, 0005 item_status, 0006 accounts)", async () => {
+  it("applies every migration in order on a fresh DB (incl. 0003 auth, 0004 token_ct, 0005 item_status, 0006 accounts, 0007 session_kind, 0008 users)", async () => {
     const { dir } = await loadApp();
     const raw = new Database(path.join(dir, "test.sqlite"), { readonly: true });
     const ids = (raw.prepare("SELECT id FROM _migrations ORDER BY id").all() as Array<{ id: number }>).map(
       (r) => r.id
     );
     expect(ids).toEqual([...ids].sort((a, b) => a - b));
-    expect(ids).toEqual(expect.arrayContaining([1, 2, 3, 4, 5, 6]));
+    expect(ids).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
 
     const tables = (
       raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
@@ -28,6 +28,10 @@ describe("migrations", () => {
       "passkeys",
       "recovery_codes",
       "auth_challenges",
+      "accounts",
+      "account_fields",
+      "users",
+      "user_settings",
     ]) {
       expect(tables).toContain(t);
     }

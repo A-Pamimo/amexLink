@@ -54,15 +54,20 @@ export function escapeLike(q: string): string {
 }
 
 export function transactionsRepo(db: Database.Database): TransactionsRepo {
+  // A transaction belongs to whoever owns its item: `user_id` is read from `plaid_items`,
+  // never passed in, so the two cannot disagree. For an unknown item the COALESCE yields ''
+  // (no such user), so the row fails its foreign keys and throws as it always has; a NULL
+  // would trip NOT NULL instead, which `OR IGNORE` silently swallows.
   const insertTxStmt = db.prepare(`
     INSERT OR IGNORE INTO transactions
       (id, account_id, item_id, name, amount, iso_currency_code, date,
        plaid_category, plaid_category_detailed, merchant_name, logo_url,
-       bucket, bucket_override, pending, created_at)
+       bucket, bucket_override, pending, created_at, user_id)
     VALUES
       (@id, @account_id, @item_id, @name, @amount, @iso_currency_code, @date,
        @plaid_category, @plaid_category_detailed, @merchant_name, @logo_url,
-       @bucket, 0, @pending, @created_at)
+       @bucket, 0, @pending, @created_at,
+       COALESCE((SELECT user_id FROM plaid_items WHERE item_id = @item_id), ''))
   `);
 
   const updateTxKeepBucketStmt = db.prepare(`

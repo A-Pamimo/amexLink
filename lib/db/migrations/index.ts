@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { encrypt } from "../../crypto";
+import { usersUp } from "./0008_users";
 
 export interface MigrationStep {
   /** Unique, increasing. `.sql` files take their id from the numeric filename prefix. */
@@ -12,10 +13,19 @@ export interface MigrationStep {
    * `migrate()` reports back to the caller.
    */
   up?: (db: Database.Database) => void | string;
+  /**
+   * `"off"`: run the step with `PRAGMA foreign_keys = OFF` (SQLite's table-rebuild procedure:
+   * with enforcement on, `DROP TABLE` on a parent cascades into its children). The runner
+   * switches the pragma outside the transaction, runs `PRAGMA foreign_key_check` before the
+   * commit (any violation rolls the step back) and restores the previous setting afterwards.
+   */
+  foreignKeys?: "off";
 }
 
 /** Fixed id of the token_ct step; `createSqliteDB` runs VACUUM when it applies. */
 export const TOKEN_CT_MIGRATION_ID = 4;
+/** Fixed id of the users step (Stage 1.1): users table and ownership columns. */
+export const USERS_MIGRATION_ID = 8;
 
 interface ColumnInfo {
   name: string;
@@ -67,8 +77,10 @@ function tokenCtUp(db: Database.Database): string {
  * `.sql` files in this directory are auto-discovered and merged with these,
  * sorted by id. Ids must not collide; they are never renumbered.
  * Reserved: 0003 auth (WP2), 0004 token_ct (WP3), 0005 item_status (WP4),
- * 0006 card_liabilities (WP6a), 0007 session_kind (mobile bearer sessions).
+ * 0006 card_liabilities (WP6a), 0007 session_kind (mobile bearer sessions),
+ * 0008 users (Stage 1.1; code step in ./0008_users.ts).
  */
 export const steps: MigrationStep[] = [
   { id: TOKEN_CT_MIGRATION_ID, name: "token_ct", up: tokenCtUp },
+  { id: USERS_MIGRATION_ID, name: "users", up: usersUp, foreignKeys: "off" },
 ];

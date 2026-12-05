@@ -386,7 +386,7 @@ AmexLens is a credit-card overview. Collection stops at what that screen shows.
 
 ```ts
 await plaid.linkTokenCreate({
-  user: { client_user_id: perInstallRandomId }, // lib/plaid-user.ts, stored in `settings`, not a name
+  user: { client_user_id: perInstallRandomId }, // lib/plaid-user.ts, stored in `user_settings`, not a name
   client_name: "AmexLens",
   products: [Products.Transactions],
   required_if_supported_products: [Products.Liabilities],
@@ -671,6 +671,12 @@ These came out of the red-team pass and the docs-vs-code comparison ([RED-TEAM.m
 - [ ] Timeout on provider calls (P-D2). — Deferred: the Plaid client is created without an axios timeout, so a hung connection holds the per-item sync lock (not a database transaction) until the socket dies. Fix: set `baseOptions.timeout` in `lib/plaid.ts`.
 - [ ] Passkeys can be listed and removed (RT-03). — Deferred: `deletePasskey` exists in the repo but no route or settings UI calls it, so a lost authenticator cannot be revoked without SQL. Meanwhile recovery codes and "sign out everywhere" exist.
 - [ ] A locally-forgotten item whose token cannot be decrypted (RT-11). — Deferred: an item whose ciphertext no longer decrypts (data key lost or replaced) can never be revoked, so it is never deleted locally, and `DELETE /api/data` then fails with `revoke_incomplete`. Needs an explicit, audited "forget locally without revoke" action; the owner revokes in the Plaid dashboard.
+
+### Multi-user (Stage 1, in progress)
+
+Added with migration 0008 (users table and ownership columns). The schema carries `user_id` and the session returns it; nothing reads it yet, which is safe only while the owner is the single user. This row must be ticked before a second user can exist.
+
+- [ ] Every data query is scoped by the caller's user_id; isolation test passes (Stage 1.2)
 
 ## 6. Aggregation provider trade-offs
 
