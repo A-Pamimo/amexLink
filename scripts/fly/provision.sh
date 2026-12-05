@@ -4,7 +4,7 @@
 #   scripts/fly/provision.sh            create app, volume, generated secrets
 #   scripts/fly/provision.sh --help
 #
-# Env: FLY_APP (default amexlens-wedge). Region is yyz (Toronto).
+# Env: FLY_APP (default amexlink). Region is yyz (Toronto).
 # Requires: flyctl (logged in), node, openssl. Run from the repository root.
 #
 # Generated secrets (TOKEN_ENCRYPTION_KEY, CRON_SECRET) are piped straight into
@@ -18,7 +18,7 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   exit 0
 fi
 
-APP="${FLY_APP:-amexlens-wedge}"
+APP="${FLY_APP:-amexlink}"
 REGION="yyz"
 VOLUME="amexlens_data"
 

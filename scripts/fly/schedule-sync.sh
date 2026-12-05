@@ -5,7 +5,7 @@
 #   IMAGE=registry.fly.io/... scripts/fly/schedule-sync.sh
 #   scripts/fly/schedule-sync.sh --help
 #
-# Env: FLY_APP (default amexlens-wedge), IMAGE (optional override).
+# Env: FLY_APP (default amexlink), IMAGE (optional override).
 # The machine belongs to the same app, so it inherits the app's secrets
 # (CRON_SECRET). It runs `node scripts/sync.mjs --allow-remote` against the
 # public https origin once a day, which also wakes the auto-stopped app machine.
@@ -19,7 +19,7 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   exit 0
 fi
 
-APP="${FLY_APP:-amexlens-wedge}"
+APP="${FLY_APP:-amexlink}"
 NAME="amexlens-sync"
 
 command -v flyctl >/dev/null || { echo "schedule-sync: flyctl not found" >&2; exit 1; }

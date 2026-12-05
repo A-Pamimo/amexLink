@@ -15,7 +15,7 @@
 # lockout and rate-limit counters live in process memory. Never scale past one
 # machine (deploy with --ha=false; do not run `fly scale count 2`).
 
-app = "amexlens-wedge"
+app = "amexlink"
 primary_region = "yyz"
 
 [build]
@@ -29,8 +29,8 @@ primary_region = "yyz"
   PLAID_ENV = "sandbox"
   PLAID_COUNTRY_CODES = "CA"
   AUTH_MODE = "required"
-  APP_ORIGIN = "https://amexlens-wedge.fly.dev"
-  PLAID_REDIRECT_URI = "https://amexlens-wedge.fly.dev/plaid/oauth"
+  APP_ORIGIN = "https://amexlink.fly.dev"
+  PLAID_REDIRECT_URI = "https://amexlink.fly.dev/plaid/oauth"
   ENABLE_HSTS = "1"
   COOKIE_INSECURE_DEV = "0"
 
