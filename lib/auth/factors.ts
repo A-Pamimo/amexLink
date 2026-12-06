@@ -63,9 +63,11 @@ export async function authorizeSetup(
   const locked = checkLockout(SETUP_LOCKOUT_SCOPE);
   if (locked) return { ok: false, response: locked };
 
-  const expected = env.AUTH_SETUP_TOKEN;
-  const presented = body.setup_token;
-  if (!expected || typeof presented !== "string" || !constantTimeEqual(presented, expected)) {
+  // Surrounding whitespace is ignored on both sides: a token copied on a phone or
+  // pasted into a dashboard often picks up a trailing space or newline.
+  const expected = env.AUTH_SETUP_TOKEN?.trim();
+  const presented = typeof body.setup_token === "string" ? body.setup_token.trim() : null;
+  if (!expected || presented === null || !constantTimeEqual(presented, expected)) {
     recordFailure(SETUP_LOCKOUT_SCOPE);
     return { ok: false, response: errorJson(401, "invalid_setup_token") };
   }
