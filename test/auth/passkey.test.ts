@@ -212,6 +212,16 @@ describe("passkey state machine", () => {
         .status
     ).toBe(403);
 
+    // surrounding whitespace from a copy/paste is ignored; inner changes are not
+    const padded = await options(
+      makeReq("/o", { method: "POST", body: { setup_token: ` ${SETUP_TOKEN}\n` } })
+    );
+    expect(padded.status).toBe(200);
+    const inner = await options(
+      makeReq("/o", { method: "POST", body: { setup_token: `${SETUP_TOKEN.slice(0, 5)} ${SETUP_TOKEN.slice(5)}` } })
+    );
+    expect(inner.status).toBe(401);
+
     const started = await options(makeReq("/o", { method: "POST", body: { setup_token: SETUP_TOKEN } }));
     expect(started.status).toBe(200);
     const { challenge_id } = (await started.json()) as { challenge_id: string };
