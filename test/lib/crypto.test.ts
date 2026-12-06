@@ -136,6 +136,24 @@ describe("loadDataKey", () => {
     expect(loadDataKey().equals(Buffer.alloc(32, 9))).toBe(true);
   });
 
+  it("accepts 64 hex chars (openssl rand -hex 32) as 32 bytes, either case", () => {
+    resetDataKeyCache();
+    process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 0xab).toString("hex");
+    expect(loadDataKey().equals(Buffer.alloc(32, 0xab))).toBe(true);
+    resetDataKeyCache();
+    process.env.TOKEN_ENCRYPTION_KEY = ` ${Buffer.alloc(32, 0xcd).toString("hex").toUpperCase()}\n`;
+    expect(loadDataKey().equals(Buffer.alloc(32, 0xcd))).toBe(true);
+  });
+
+  it("rejects hex of the wrong length instead of reading it as base64", () => {
+    resetDataKeyCache();
+    process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(31, 1).toString("hex"); // 62 chars
+    expect(() => loadDataKey()).toThrow(DataKeyInvalidError);
+    resetDataKeyCache();
+    process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(33, 1).toString("hex"); // 66 chars
+    expect(() => loadDataKey()).toThrow(DataKeyInvalidError);
+  });
+
   it("rejects a 31-byte key with DataKeyInvalidError", () => {
     process.env.TOKEN_ENCRYPTION_KEY = Buffer.alloc(31, 1).toString("base64");
     expect(() => loadDataKey()).toThrow(DataKeyInvalidError);
