@@ -9,7 +9,9 @@ function requireEnv(name: string): string {
   if (!v || v.trim() === "") {
     throw new Error(`Missing required env var: ${name}`);
   }
-  return v;
+  // Values pasted into a dashboard can carry a trailing space or newline, which
+  // providers reject as invalid keys (e.g. Plaid INVALID_API_KEYS).
+  return v.trim();
 }
 
 function optional(name: string, fallback: string): string {
