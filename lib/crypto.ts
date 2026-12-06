@@ -67,6 +67,7 @@ export class DecryptError extends Error {
 let cachedKey: Buffer | null = null;
 let warnedFileMode = false;
 
+const HEX64_RE = /^[0-9a-fA-F]{64}$/;
 const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 const B64URL_RE = /^[A-Za-z0-9_-]+={0,2}$/;
 
@@ -74,9 +75,13 @@ function decodeKeyText(text: string, source: string): Buffer {
   const s = text.trim();
   if (s === "") throw new DataKeyInvalidError(`${source} is empty`);
   let key: Buffer;
-  if (B64_RE.test(s)) key = Buffer.from(s, "base64");
+  // 64 hex chars (`openssl rand -hex 32`) is checked first: the same string is also
+  // valid base64, but would decode to 48 bytes. Base64 of 32 bytes is 43-44 chars,
+  // so the two forms never collide.
+  if (HEX64_RE.test(s)) key = Buffer.from(s, "hex");
+  else if (B64_RE.test(s)) key = Buffer.from(s, "base64");
   else if (B64URL_RE.test(s)) key = Buffer.from(s, "base64url");
-  else throw new DataKeyInvalidError(`${source} is not base64 or base64url`);
+  else throw new DataKeyInvalidError(`${source} is not hex, base64 or base64url`);
   if (key.length !== KEY_BYTES) {
     throw new DataKeyInvalidError(
       `${source} decodes to ${key.length} bytes, expected ${KEY_BYTES}`
