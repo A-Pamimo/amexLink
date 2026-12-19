@@ -37,7 +37,7 @@ jobs:
       # The job only runs for a `ci` success on main (or a manual dispatch), so the checked-out
       # head_sha is trusted main code, not a fork PR; no secrets are exposed to an untrusted ref.
       # nosemgrep: yaml.github-actions.security.workflow-run-target-code-checkout.workflow-run-target-code-checkout
-      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.token.outputs.present == 'true'
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
