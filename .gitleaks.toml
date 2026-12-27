@@ -1,5 +1,5 @@
 # gitleaks configuration, used by .github/workflows/security-scans.yml.
-# Extends the default rule set and adds one narrow allowlist for a test fixture.
+# Extends the default rule set and adds a narrow allowlist for test fixtures.
 [extend]
 useDefault = true
 
@@ -9,3 +9,8 @@ description = "Fixed, labelled dummy values used only by the test suite"
 # AES-GCM code paths. Its value is base64("amexlens-test-key-0123456789abcd"),
 # not a secret. Full-history (scheduled) scans flagged it as generic-api-key.
 paths = ['''^test/setup\.ts$''']
+# test/db/users-migration.test.ts (pull request #43, branch stage1-users-schema) seeds a
+# passkey row with WEBAUTHN_HANDLE = base64url("webauthn-user-handle"). It is a label, not a
+# credential. Scheduled scans read every branch, so the weekly run on main flagged it as
+# generic-api-key while the branch itself passed. The two conditions are alternatives.
+regexes = ['''d2ViYXV0aG4tdXNlci1oYW5kbGU''']
