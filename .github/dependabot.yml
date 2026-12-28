@@ -4,6 +4,11 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Tailwind 4 needs a by-hand migration (config and PostCSS plugin), so this update
+      # can only fail. Patches and minors of 3.x still come, and so do security updates.
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
